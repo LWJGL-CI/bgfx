@@ -65,18 +65,18 @@ namespace bgfx { namespace gl
 EGL_IMPORT
 #undef EGL_IMPORT_FUNC
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 	static void* s_eglDll = NULL;
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 	void eglClose(void* _handle)
 	{
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		if (_handle == s_eglDll)
 		{
 			return;
 		}
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 		bx::dlclose(_handle);
 
@@ -87,15 +87,15 @@ EGL_IMPORT
 
 	void* eglOpen()
 	{
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		if (NULL != s_eglDll)
 		{
 			return s_eglDll;
 		}
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 		const char* eglDllName =
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			"libEGL.so.1"
 #else
 			"libEGL." BX_DL_EXT
@@ -126,10 +126,10 @@ EGL_IMPORT
 			return NULL;
 		}
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		// glvnd and Mesa keep process-wide display state that becomes unreachable if libEGL is unloaded.
 		s_eglDll = handle;
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 		return handle;
 	}
@@ -146,7 +146,7 @@ EGL_IMPORT
 	}
 #endif // BGFX_USE_GL_DYNAMIC_LIB
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 #	define WL_EGL_IMPORT                                                                            \
 		WL_EGL_FUNC(struct wl_egl_window *, wl_egl_window_create, (struct wl_surface *, int, int) ) \
 		WL_EGL_FUNC(void, wl_egl_window_destroy, (struct wl_egl_window *))                          \
@@ -186,7 +186,7 @@ WL_EGL_IMPORT
 		WL_EGL_IMPORT
 #	undef WL_EGL_FUNC
 	}
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 #	define GL_IMPORT(_optional, _proto, _func, _import) _proto _func = NULL
 #	include "glimports.h"
@@ -220,7 +220,7 @@ WL_EGL_IMPORT
 		SwapChainGL(EGLDisplay _display, EGLConfig _config, EGLContext _context, EGLNativeWindowType _nwh, int32_t _width, int32_t _height)
 			: m_nwh(_nwh)
 			, m_display(_display)
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			, m_eglWindow(NULL)
 #	endif
 			, m_swapInterval(-1)
@@ -236,7 +236,7 @@ WL_EGL_IMPORT
 			}
 			else
 			{
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 				if (g_platformData.type == NativeWindowHandleType::Wayland)
 				{
 					// A wl_surface needs to be first wrapped in a wl_egl_window
@@ -273,7 +273,7 @@ WL_EGL_IMPORT
 			EGL_CHECK(eglMakeCurrent(m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) );
 			EGL_CHECK(eglDestroyContext(m_display, m_context) );
 			EGL_CHECK(eglDestroySurface(m_display, m_surface) );
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			if (m_eglWindow)
 			{
 				wl_egl_window_destroy(m_eglWindow);
@@ -296,7 +296,7 @@ WL_EGL_IMPORT
 		EGLContext m_context;
 		EGLDisplay m_display;
 		EGLSurface m_surface;
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		wl_egl_window *m_eglWindow;
 #	endif
 		int m_swapInterval;
@@ -649,7 +649,7 @@ WL_EGL_IMPORT
 			vc_dispmanx_update_submit_sync(dispmanUpdate);
 #	endif // BX_PLATFORM_ANDROID
 
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			if (g_platformData.type == NativeWindowHandleType::Wayland)
 			{
 				m_waylandEglDll = waylandEglOpen();
@@ -659,7 +659,7 @@ WL_EGL_IMPORT
 					goto error;
 				}
 			}
-#	endif // BX_PLATFORM_LINUX
+#	endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 			if (headless)
 			{
@@ -675,7 +675,7 @@ WL_EGL_IMPORT
 			}
 			else
 			{
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 				if (g_platformData.type == NativeWindowHandleType::Wayland)
 				{
 					// A wl_surface needs to be first wrapped in a wl_egl_window
@@ -687,7 +687,7 @@ WL_EGL_IMPORT
 						);
 					nwh = (EGLNativeWindowType) m_eglWindow;
 				}
-#	endif // BX_PLATFORM_LINUX
+#	endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 				m_surface = createWindowSurface(m_display, m_config, nwh, m_colorspaceSupport, m_srgb);
 			}
@@ -926,7 +926,7 @@ WL_EGL_IMPORT
 			[[fallthrough]];
 
 		case ErrorState::InitializedDisplay:
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			if (NULL != m_eglWindow)
 			{
 				wl_egl_window_destroy(m_eglWindow);
@@ -938,7 +938,7 @@ WL_EGL_IMPORT
 				waylandEglClose(m_waylandEglDll);
 				m_waylandEglDll = NULL;
 			}
-#	endif // BX_PLATFORM_LINUX
+#	endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 			eglTerminate(m_display);
 			eglReleaseThread();
@@ -985,7 +985,7 @@ WL_EGL_IMPORT
 				EGL_CHECK(eglDestroyContext(m_display, m_context) );
 				EGL_CHECK(eglDestroySurface(m_display, m_surface) );
 
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 				if (m_eglWindow)
 				{
 					wl_egl_window_destroy(m_eglWindow);
@@ -1063,7 +1063,7 @@ WL_EGL_IMPORT
 
 			EGLNativeWindowType nwh = (EGLNativeWindowType)m_nwh;
 
-#	if BX_PLATFORM_LINUX
+#	if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			if (NULL != m_eglWindow)
 			{
 				wl_egl_window_destroy(m_eglWindow);
@@ -1079,7 +1079,7 @@ WL_EGL_IMPORT
 					);
 				nwh = (EGLNativeWindowType)m_eglWindow;
 			}
-#	endif // BX_PLATFORM_LINUX
+#	endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 			m_surface = createWindowSurface(m_display, m_config, nwh, m_colorspaceSupport, m_srgb);
 			BGFX_FATAL(m_surface != EGL_NO_SURFACE, Fatal::UnableToInitialize, "Failed to create surface.");
@@ -1108,7 +1108,7 @@ WL_EGL_IMPORT
 			, _swapChain.height
 			)
 			);
-#	elif BX_PLATFORM_LINUX
+#	elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		if (NULL != m_eglWindow)
 		{
 			wl_egl_window_resize(
@@ -1136,6 +1136,7 @@ WL_EGL_IMPORT
 	{
 		const bool platformSwapChain = BX_ENABLED(0
 			| BX_PLATFORM_LINUX
+			| BX_PLATFORM_BSD
 			| BX_PLATFORM_WINDOWS
 			| BX_PLATFORM_ANDROID
 			)
@@ -1236,14 +1237,14 @@ WL_EGL_IMPORT
 
 		bool imported = true;
 
-#	if BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX
+#	if BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 #		if BX_PLATFORM_WINDOWS
 #			if BGFX_CONFIG_RENDERER_OPENGL
 #				define LIBRARY_NAME "libGL.dll"
 #			else
 #				define LIBRARY_NAME "libGLESv2.dll"
 #			endif // BGFX_CONFIG_RENDERER_OPENGL
-#		elif BX_PLATFORM_LINUX
+#		elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 #			if BGFX_CONFIG_RENDERER_OPENGL
 #				define LIBRARY_NAME "libGL.so.1"
 #			else

@@ -416,7 +416,7 @@ VK_IMPORT_DEVICE
 			ANDROID_external_memory_android_hardware_buffer,
 			EXT_queue_family_foreign,
 			KHR_android_surface,
-#	elif BX_PLATFORM_LINUX
+#	elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			KHR_wayland_surface,
 			KHR_xlib_surface,
 			KHR_xcb_surface,
@@ -476,7 +476,7 @@ VK_IMPORT_DEVICE
 		{ "VK_ANDROID_external_memory_android_hardware_buffer", 1, false, false, true,                                                          Layer::Count },
 		{ "VK_EXT_queue_family_foreign",                        1, false, false, true,                                                          Layer::Count },
 		{ VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,                1, false, false, true,                                                          Layer::Count },
-#	elif BX_PLATFORM_LINUX
+#	elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		{ VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,                1, false, false, true,                                                          Layer::Count },
 		{ VK_KHR_XLIB_SURFACE_EXTENSION_NAME,                   1, false, false, true,                                                          Layer::Count },
 		{ VK_KHR_XCB_SURFACE_EXTENSION_NAME,                    1, false, false, true,                                                          Layer::Count },
@@ -529,7 +529,7 @@ VK_IMPORT_DEVICE
 		return s_extension[Extension::KHR_win32_surface].m_supported;
 #elif BX_PLATFORM_ANDROID
 		return s_extension[Extension::KHR_android_surface].m_supported;
-#elif BX_PLATFORM_LINUX
+#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		return false
 			|| s_extension[Extension::KHR_wayland_surface].m_supported
 			|| s_extension[Extension::KHR_xlib_surface   ].m_supported
@@ -1877,7 +1877,7 @@ VK_IMPORT_INSTANCE
 				VkSurfaceKHR surface = VK_NULL_HANDLE;
 
 				if (!headless
-				&&  BX_ENABLED(BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX) )
+				&&  BX_ENABLED(BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX || BX_PLATFORM_BSD) )
 				{
 					const VkResult surfaceResult = createSurface(m_instance
 						, m_allocatorCb
@@ -11097,7 +11097,7 @@ VK_DESTROY
 				BX_WARN(VK_SUCCESS == result, "vkCreateAndroidSurfaceKHR failed %d: %s.", result, getName(result) );
 			}
 		}
-#elif BX_PLATFORM_LINUX
+#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		{
 			if (g_platformData.type == bgfx::NativeWindowHandleType::Wayland)
 			{

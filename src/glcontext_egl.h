@@ -47,7 +47,7 @@ namespace bgfx { namespace gl
 			, m_readSurface(NULL)
 #if BX_PLATFORM_WINDOWS
 			, m_hdc(NULL)
-#elif BX_PLATFORM_LINUX
+#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 			, m_waylandEglDll(NULL)
 			, m_eglWindow(NULL)
 #endif // BX_PLATFORM_*
@@ -87,7 +87,7 @@ namespace bgfx { namespace gl
 
 #if BX_PLATFORM_WINDOWS
 		HDC m_hdc;
-#elif BX_PLATFORM_LINUX
+#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		void*  m_waylandEglDll;
 		struct wl_egl_window *m_eglWindow;
 #endif // BX_PLATFORM_*

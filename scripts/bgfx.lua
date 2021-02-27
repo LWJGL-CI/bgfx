@@ -60,7 +60,7 @@ function bgfxProjectBase(_kind, _defines)
 				"-Wl,-u,_fpreset",
 			}
 
-		configuration { "linux-*" }
+		configuration { "linux-* or freebsd" }
 			buildoptions {
 				"-fPIC",
 			}

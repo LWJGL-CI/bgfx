@@ -10,7 +10,7 @@
 #	include "video_d3d12.h"
 #	include <bx/pixelformat.h>
 
-#if !BX_PLATFORM_WINDOWS && !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_WINDOWS && !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 #	include <inspectable.h>
 #	if BX_PLATFORM_WINRT
 #		include <windows.ui.xaml.media.dxinterop.h>
@@ -679,7 +679,7 @@ namespace bgfx { namespace d3d12
 
 	static void initHeapProperties(ID3D12Device* _device)
 	{
-#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD || BX_PLATFORM_WINDOWS
 		for (uint32_t ii = 0; ii < HeapProperty::Count; ++ii)
 		{
 			s_heapProperties[ii].m_properties = ID3D12DeviceGetCustomHeapProperties(_device, 1, s_heapType[ii]);
@@ -931,10 +931,10 @@ namespace bgfx { namespace d3d12
 	static PFN_D3D12_GET_INTERFACE                D3D12GetInterface;
 	static PFN_D3D12_SERIALIZE_ROOT_SIGNATURE     D3D12SerializeRootSignature;
 
-#	if !BX_PLATFORM_LINUX
+#	if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 	typedef HANDLE  (WINAPI* PFN_CREATE_EVENT_EX_A)(LPSECURITY_ATTRIBUTES _attrs, LPCSTR _name, DWORD _flags, DWORD _access);
 	static PFN_CREATE_EVENT_EX_A CreateEventExA;
-#	endif // !BX_PLATFORM_LINUX
+#	endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 #endif // USE_D3D12_DYNAMIC_LIB
 
 	inline D3D12_CPU_DESCRIPTOR_HANDLE getCPUHandleHeapStart(ID3D12DescriptorHeap* _heap)
@@ -1180,7 +1180,7 @@ namespace bgfx { namespace d3d12
 
 #if USE_D3D12_DYNAMIC_LIB
 
-#	if !BX_PLATFORM_LINUX
+#	if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			m_kernel32Dll = bx::dlopen("kernel32.dll");
 			if (NULL == m_kernel32Dll)
 			{
@@ -1196,17 +1196,17 @@ namespace bgfx { namespace d3d12
 			}
 
 			errorState = ErrorState::LoadedKernel32;
-#	endif // !BX_PLATFORM_LINUX
+#	endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			m_nvapi.init();
 
 			{
 				const char* d3d12DllName =
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 					"libd3d12.so"
 #else
 					"d3d12.dll"
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 					;
 
 				m_d3d12Dll = bx::dlopen(d3d12DllName);
@@ -1250,14 +1250,14 @@ namespace bgfx { namespace d3d12
 #	endif // BX_PLATFORM_WINDOWS
 #endif // USE_D3D12_DYNAMIC_LIB
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			if (!m_dxgi.init(g_caps) )
 			{
 				goto error;
 			}
 
 			errorState = ErrorState::LoadedDXGI;
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			HRESULT hr;
 
@@ -1272,7 +1272,7 @@ namespace bgfx { namespace d3d12
 			}
 			else
 			{
-#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS || BX_PLATFORM_WINRT
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD || BX_PLATFORM_WINDOWS || BX_PLATFORM_WINRT
 				if (_init.debug
 				||  _init.profile)
 				{
@@ -1361,11 +1361,11 @@ namespace bgfx { namespace d3d12
 				for (uint32_t ii = 0; ii < BX_COUNTOF(featureLevel) && FAILED(hr); ++ii)
 				{
 					hr = createDevice(
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 							NULL
 #else
 							m_dxgi.m_adapter
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 							, featureLevel[ii]
 							);
 					BX_WARN(FAILED(hr), "Direct3D12 device feature level %d.%d."
@@ -1411,9 +1411,9 @@ namespace bgfx { namespace d3d12
 				}
 			}
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			m_dxgi.update(m_device);
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			{
 				m_deviceInterfaceVersion = 0;
@@ -1432,12 +1432,12 @@ namespace bgfx { namespace d3d12
 
 			BX_TRACE("Device interface version IID_ID3D12Device%d.", m_deviceInterfaceVersion);
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			if (BGFX_PCI_ID_NVIDIA != m_dxgi.m_adapterDesc.VendorId)
 			{
 				m_nvapi.shutdown();
 			}
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			{
 				uint32_t numNodes = m_device->GetNodeCount();
@@ -1707,11 +1707,11 @@ namespace bgfx { namespace d3d12
 					: DXGI_SCALING_STRETCH
 					;
 				m_scd.swapEffect =
-#if BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD || BX_PLATFORM_WINDOWS
 					DXGI_SWAP_EFFECT_FLIP_DISCARD
 #else
 					DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
-#endif // BX_PLATFORM_LINUX || BX_PLATFORM_WINDOWS
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD || BX_PLATFORM_WINDOWS
 					;
 				m_scd.alphaMode  = (_init.swapChain.flags & BGFX_SWAP_CHAIN_TRANSPARENT_BACKBUFFER)
 					? DXGI_ALPHA_MODE_PREMULTIPLIED
@@ -1732,7 +1732,7 @@ namespace bgfx { namespace d3d12
 
 				if (NULL != m_scd.nwh)
 				{
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 					hr = E_FAIL;
 #else
 					hr = m_dxgi.createSwapChain(
@@ -1740,7 +1740,7 @@ namespace bgfx { namespace d3d12
 						, m_scd
 						, &mainFrameBuffer().m_swapChain
 						);
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 
 					if (FAILED(hr) )
 					{
@@ -2316,11 +2316,11 @@ namespace bgfx { namespace d3d12
 							.computeRootSignature = m_computeRootSignature,
 							.samplerHeap          = m_samplerAllocator.getHeap(),
 							.commandQueue      = m_cmd.m_commandQueue,
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 							.vendorId             = uint16_t(m_dxgi.m_adapterDesc.VendorId),
 #else
 							.vendorId             = 0,
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 						});
 				}
 
@@ -2390,9 +2390,9 @@ namespace bgfx { namespace d3d12
 			case ErrorState::CreatedDXGIFactory:
 				DX_RELEASE(m_device,  0);
 				DX_RELEASE_I(m_deviceFactory);
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 				m_dxgi.shutdown();
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 				[[fallthrough]];
 
 #if USE_D3D12_DYNAMIC_LIB
@@ -2477,9 +2477,9 @@ namespace bgfx { namespace d3d12
 			DX_RELEASE(m_computeRootSignature, 0);
 			DX_RELEASE(m_rootSignature, 0);
 			DX_RELEASE(mainFrameBuffer().m_msaaRt, 0);
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			m_dxgi.removeSwapChain(m_scd);
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			DX_RELEASE(mainFrameBuffer().m_swapChain, 0);
 
 			for (uint16_t ii = 0; ii < kMaxTransientStaging; ++ii)
@@ -2499,9 +2499,9 @@ namespace bgfx { namespace d3d12
 			DX_RELEASE_I(m_deviceFactory);
 
 			m_nvapi.shutdown();
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			m_dxgi.shutdown();
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			unloadRenderDoc(m_renderDocDll);
 
@@ -2678,13 +2678,13 @@ namespace bgfx { namespace d3d12
 				HRESULT hr = S_OK;
 				uint32_t syncInterval = !!(m_reset & BGFX_RESET_VSYNC);
 				uint32_t presentFlags = 0;
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 				if (!syncInterval
 				&&  m_dxgi.tearingSupported() )
 				{
 					presentFlags |= DXGI_PRESENT_ALLOW_TEARING;
 				}
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 				for (uint32_t ii = 1, num = m_numWindows; ii < num && SUCCEEDED(hr); ++ii)
 				{
@@ -3824,9 +3824,9 @@ namespace bgfx { namespace d3d12
 						updateMsaa(m_scd.format);
 						m_scd.sampleDesc = s_msaa[(m_mainSwapChain.flags&BGFX_SWAP_CHAIN_MSAA_MASK)>>BGFX_SWAP_CHAIN_MSAA_SHIFT];
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 						m_dxgi.removeSwapChain(m_scd);
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 						DX_RELEASE(mainFrameBuffer().m_swapChain, 0);
 
 						if (newWindow)
@@ -3836,7 +3836,7 @@ namespace bgfx { namespace d3d12
 						}
 
 						HRESULT hr;
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 						hr = E_FAIL;
 #else
 						hr = m_dxgi.createSwapChain(
@@ -3844,7 +3844,7 @@ namespace bgfx { namespace d3d12
 							, m_scd
 							, &mainFrameBuffer().m_swapChain
 							);
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 						BGFX_FATAL(SUCCEEDED(hr), bgfx::Fatal::UnableToInitialize, "Failed to create swap chain.");
 
 						mainFrameBuffer().m_nwh = m_scd.nwh;
@@ -5440,9 +5440,9 @@ namespace bgfx { namespace d3d12
 #endif // BX_PLATFORM_WINDOWS
 		}
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 		Dxgi m_dxgi;
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 		NvApi m_nvapi;
 
@@ -6841,11 +6841,11 @@ namespace bgfx { namespace d3d12
 		ID3D12CommandList* commandLists[] = { commandList.m_commandList };
 		m_commandQueue->ExecuteCommandLists(BX_COUNTOF(commandLists), commandLists);
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		commandList.m_event = NULL;
 #else
 		commandList.m_event = CreateEventExA(NULL, NULL, 0, EVENT_ALL_ACCESS);
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		const uint64_t fence = m_currentFence++;
 
 		hr = m_commandQueue->Signal(m_fence, fence);
@@ -6859,9 +6859,9 @@ namespace bgfx { namespace d3d12
 		{
 			s_renderD3D12->handleDeviceLost(hr);
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			SetEvent(commandList.m_event);
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 		}
 
 		m_control.commit(1);
@@ -6925,7 +6925,7 @@ namespace bgfx { namespace d3d12
 	bool CommandQueueD3D12::consume(uint32_t _ms)
 	{
 		CommandList& commandList = m_commandList[m_control.m_read];
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 		BX_UNUSED(commandList, _ms);
 #else
 		if (WAIT_OBJECT_0 == WaitForSingleObject(commandList.m_event, _ms) )
@@ -6971,7 +6971,7 @@ namespace bgfx { namespace d3d12
 
 			return true;
 		}
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 		return false;
 	}
@@ -8637,10 +8637,10 @@ namespace bgfx { namespace d3d12
 
 			if (externalShared)
 			{
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 				CloseHandle(m_handle);
 				m_handle = NULL;
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			}
 
 			if (external)
@@ -9833,20 +9833,20 @@ namespace bgfx { namespace d3d12
 
 	uint16_t FrameBufferD3D12::destroy()
 	{
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 		if (NULL != m_frameLatencyWaitableObject)
 		{
 			CloseHandle( (HANDLE)m_frameLatencyWaitableObject);
 			m_frameLatencyWaitableObject = NULL;
 		}
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 		if (isSwapChain() )
 		{
 			destroySwapChainViews();
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			s_renderD3D12->m_dxgi.removeSwapChain(getSwapChainDesc() );
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 		}
 
 		DX_RELEASE(m_swapChain, 0);
@@ -9873,12 +9873,12 @@ namespace bgfx { namespace d3d12
 			hr = !isLost(hr) ? S_OK : hr;
 			m_needPresent = false;
 
-#if !BX_PLATFORM_LINUX
+#if !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 			if (NULL != m_frameLatencyWaitableObject)
 			{
 				WaitForSingleObjectEx( (HANDLE)m_frameLatencyWaitableObject, 1000, TRUE);
 			}
-#endif // !BX_PLATFORM_LINUX
+#endif // !BX_PLATFORM_LINUX && !BX_PLATFORM_BSD
 
 			return hr;
 		}
@@ -12700,11 +12700,11 @@ namespace bgfx { namespace d3d12
 					, BGFX_REV_NUMBER
 					);
 
-#if BX_PLATFORM_LINUX
+#if BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 				const DXGI_ADAPTER_DESC desc = {};
 #else
 				const DXGI_ADAPTER_DESC& desc = m_dxgi.m_adapterDesc;
-#endif // BX_PLATFORM_LINUX
+#endif // BX_PLATFORM_LINUX || BX_PLATFORM_BSD
 				char description[BX_COUNTOF(desc.Description)];
 				wcstombs(description, desc.Description, BX_COUNTOF(desc.Description) );
 				tvm.printf(0, pos++, 0x8f, " Device: %s", description);
