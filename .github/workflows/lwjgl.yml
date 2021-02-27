@@ -1,0 +1,313 @@
+name: LWJGL Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+env:
+  S3_PARAMS: --cache-control "public,must-revalidate,proxy-revalidate,max-age=0"
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.ARCH }}
+    runs-on: ${{ matrix.RUNNER }}
+    container: ${{ matrix.CONTAINER }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ARCH: x64
+            OUTPUT_DIR: linux64_gcc
+            FLAVOR: linux-gcc
+            RUNNER: ubuntu-latest
+            # Build against glibc 2.28 with GCC 15.
+            CONTAINER: almalinux:8@sha256:4a87d2615a770506e204c27d6248ac97f4df67f4e41e2e9c47c81f0ed0be98cb
+            CPU_FLAGS: -march=x86-64-v2
+          - ARCH: arm64
+            OUTPUT_DIR: linux_arm_gcc
+            FLAVOR: linux-arm-gcc
+            RUNNER: ubuntu-24.04-arm
+            DEB_ARCH: arm64
+          - ARCH: ppc64le
+            OUTPUT_DIR: linux_ppc64le_gcc
+            FLAVOR: linux-ppc64le-gcc
+            RUNNER: ubuntu-24.04
+            DEB_ARCH: ppc64el
+            TRIPLET: powerpc64le-linux-gnu
+            CPU_FLAGS: -mcpu=powerpc64le
+          - ARCH: riscv64
+            OUTPUT_DIR: linux_riscv64_gcc
+            FLAVOR: linux-riscv64-gcc
+            RUNNER: ubuntu-24.04
+            DEB_ARCH: riscv64
+            TRIPLET: riscv64-linux-gnu
+            CPU_FLAGS: -march=rv64g
+    env:
+      TRIPLET: ${{ matrix.TRIPLET }}
+      DEB_ARCH: ${{ matrix.DEB_ARCH }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies and activate GCC 15
+        if: matrix.ARCH == 'x64'
+        run: |
+          dnf -y install git epel-release dnf-plugins-core
+          dnf config-manager --set-enabled powertools
+          dnf -y install gcc-toolset-15-gcc gcc-toolset-15-gcc-c++ make awscli
+          dnf -y install libglvnd-devel xorg-x11-proto-devel libX11-devel
+          source /opt/rh/gcc-toolset-15/enable
+          test "$(gcc -dumpversion)" = 15
+          echo /opt/rh/gcc-toolset-15/root/usr/bin >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Configure Ubuntu ports
+        if: matrix.TRIPLET
+        run: |
+          sudo sed -i '/^Architectures:/d; /^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+          sudo tee /etc/apt/sources.list.d/ci-ubuntu-ports.sources >/dev/null <<EOF
+          Types: deb
+          URIs: https://ports.ubuntu.com/ubuntu-ports/
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Architectures: $DEB_ARCH
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+          sudo dpkg --add-architecture "$DEB_ARCH"
+      - name: Install GCC 14 and build dependencies
+        if: matrix.ARCH != 'x64'
+        run: |
+          sudo apt-get update
+          if [[ -n "$TRIPLET" ]]; then
+            toolchain=("gcc-14-$TRIPLET" "g++-14-$TRIPLET" "libc6-dev-$DEB_ARCH-cross")
+          else
+            toolchain=(gcc-14 g++-14)
+          fi
+          sudo apt-get -yq --no-install-recommends install "${toolchain[@]}" build-essential \
+            libgl-dev:$DEB_ARCH \
+            x11proto-dev:$DEB_ARCH \
+            libx11-dev:$DEB_ARCH
+      - name: Clone dependencies and build GENie
+        run: |
+          git clone --depth=1 https://github.com/LWJGL-CI/bx.git ../bx
+          git clone --depth=1 https://github.com/LWJGL-CI/bimg.git ../bimg
+          git clone --depth=1 https://github.com/LWJGL-CI/GENie.git ../GENie
+          if [[ "${{ matrix.ARCH }}" == arm64 ]]; then
+            # GENie's Linux makefile forces -m64, which AArch64 GCC rejects.
+            sed -i 's/ -m64//g' ../GENie/build/gmake.linux/genie.make
+          fi
+          make -j8 -C ../GENie
+      - name: Configure and build
+        env:
+          CFLAGS: -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 ${{ matrix.CPU_FLAGS }}
+        run: |
+          options=()
+          targets=(bgfx-shared-lib)
+          config=release
+          if [[ -n "$TRIPLET" ]]; then
+            export CC="$TRIPLET-gcc-14" CXX="$TRIPLET-g++-14"
+            export AR="$TRIPLET-gcc-ar-14"
+            if [[ "${{ matrix.ARCH }}" == ppc64le ]]; then
+              # Let the matrix select the CPU instead of bx's hardcoded Power8.
+              sed -i '/-mcpu=power8/d' ../bx/scripts/toolchain.lua
+            elif [[ "${{ matrix.ARCH }}" == riscv64 ]]; then
+              # Avoid out-of-range PC-relative offsets in bx::strLen with GCC 14.
+              CFLAGS+=" -fno-ivopts"
+            fi
+          elif [[ "${{ matrix.ARCH }}" == arm64 ]]; then
+            export CC=gcc-14 CXX=g++-14 AR=gcc-ar-14
+          else
+            export CC=gcc CXX=g++ AR=gcc-ar
+            options+=(--with-tools)
+            targets+=(geometryc texturec texturev shaderc)
+            config=release64
+          fi
+          ../GENie/bin/linux/genie --with-shared-lib "${options[@]}" --gcc=${{ matrix.FLAVOR }} gmake
+          make -j8 -R -C .build/projects/gmake-${{ matrix.FLAVOR }} config="$config" \
+            CC="$CC" CXX="$CXX" AR="$AR" CFLAGS="$CFLAGS" "${targets[@]}"
+          "${TRIPLET:+$TRIPLET-}strip" .build/${{ matrix.OUTPUT_DIR }}/bin/libbgfx-shared-libRelease.so
+      - name: Check glibc 2.28 compatibility
+        if: matrix.ARCH == 'x64'
+        run: |
+          for lib in .build/linux64_gcc/bin/{libbgfx-shared-libRelease.so,geometrycRelease,texturecRelease,texturevRelease,shadercRelease}; do
+            version=$(readelf -W --version-info "$lib" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+            echo "$lib requires $version (maximum GLIBC_2.28)"
+            printf '%s\n' "$version" GLIBC_2.28 | sort -VC
+          done
+      - name: Record git revision
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git log --first-parent --pretty=format:%H HEAD~3..HEAD~2 > libbgfx.so.git
+      - name: Upload artifacts
+        env: &aws
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/libbgfx-shared-libRelease.so s3://lwjgl-build/nightly/linux/${{ matrix.ARCH }}/libbgfx.so ${{ env.S3_PARAMS }}
+          if [[ "${{ matrix.ARCH }}" == x64 ]]; then
+            aws s3 cp .build/linux64_gcc/bin/geometrycRelease s3://lwjgl-build/nightly/linux/x64/bgfx-tools/geometryc ${{ env.S3_PARAMS }}
+            aws s3 cp .build/linux64_gcc/bin/texturecRelease s3://lwjgl-build/nightly/linux/x64/bgfx-tools/texturec ${{ env.S3_PARAMS }}
+            aws s3 cp .build/linux64_gcc/bin/texturevRelease s3://lwjgl-build/nightly/linux/x64/bgfx-tools/texturev ${{ env.S3_PARAMS }}
+            aws s3 cp .build/linux64_gcc/bin/shadercRelease s3://lwjgl-build/nightly/linux/x64/bgfx-tools/shaderc ${{ env.S3_PARAMS }}
+          fi
+          aws s3 cp libbgfx.so.git s3://lwjgl-build/nightly/linux/${{ matrix.ARCH }}/ ${{ env.S3_PARAMS }}
+
+  freebsd:
+    name: FreeBSD x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Start VM
+        uses: cross-platform-actions/action@30cde56b87a128507bebea9531205087890ee360 # v1.8.0
+        with:
+          operating_system: freebsd
+          architecture: x86-64
+          version: '14.4'
+          memory: 4G
+      - name: Install dependencies and build GENie
+        shell: cpa.sh {0}
+        run: |
+          sudo pkg install -y git gmake libX11 libglvnd
+          git clone --depth=1 https://github.com/LWJGL-CI/bx.git ../bx
+          git clone --depth=1 https://github.com/LWJGL-CI/bimg.git ../bimg
+          git clone --depth=1 https://github.com/LWJGL-CI/GENie.git ../GENie
+          gmake -C ../GENie CC=clang
+      - name: Configure build
+        shell: cpa.sh {0}
+        run: ../GENie/bin/bsd/genie --with-shared-lib --with-tools --gcc=freebsd gmake
+      - name: Build library and tools
+        shell: cpa.sh {0}
+        run: |
+          gmake -j2 -R -C .build/projects/gmake-freebsd config=release64 CC=clang CXX=clang++ \
+            CPPFLAGS="-isystem /usr/local/include" LDFLAGS="-L/usr/local/lib" \
+            CFLAGS="-march=x86-64-v2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0" \
+            bgfx-shared-lib geometryc texturec texturev shaderc
+          strip .build/freebsd/bin/libbgfx-shared-libRelease.so
+      - name: Record git revision
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git log --first-parent --pretty=format:%H HEAD~3..HEAD~2 > libbgfx.so.git
+      - name: Upload artifacts
+        env: *aws
+        run: |
+          aws s3 cp .build/freebsd/bin/libbgfx-shared-libRelease.so s3://lwjgl-build/nightly/freebsd/x64/libbgfx.so ${{ env.S3_PARAMS }}
+          aws s3 cp .build/freebsd/bin/geometrycRelease s3://lwjgl-build/nightly/freebsd/x64/bgfx-tools/geometryc ${{ env.S3_PARAMS }}
+          aws s3 cp .build/freebsd/bin/texturecRelease s3://lwjgl-build/nightly/freebsd/x64/bgfx-tools/texturec ${{ env.S3_PARAMS }}
+          aws s3 cp .build/freebsd/bin/texturevRelease s3://lwjgl-build/nightly/freebsd/x64/bgfx-tools/texturev ${{ env.S3_PARAMS }}
+          aws s3 cp .build/freebsd/bin/shadercRelease s3://lwjgl-build/nightly/freebsd/x64/bgfx-tools/shaderc ${{ env.S3_PARAMS }}
+          aws s3 cp libbgfx.so.git s3://lwjgl-build/nightly/freebsd/x64/ ${{ env.S3_PARAMS }}
+
+  macos:
+    name: macOS ${{ matrix.ARCH }}
+    runs-on: ${{ matrix.RUNNER }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ARCH: x64
+            RUNNER: macos-26-intel
+            PLATFORM: osx-x64
+            CPU_FLAGS: -march=x86-64-v3
+          - ARCH: arm64
+            RUNNER: lwjgl-macos-26-arm64
+            PLATFORM: osx-arm64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Clone dependencies and build GENie
+        run: |
+          git clone --depth=1 https://github.com/LWJGL-CI/bx.git ../bx
+          git clone --depth=1 https://github.com/LWJGL-CI/bimg.git ../bimg
+          # The Darwin binary bundled with bx is ARM64-only.
+          git clone --depth=1 https://github.com/LWJGL-CI/GENie.git ../GENie
+          make -j8 -C ../GENie CC=clang
+      - name: Configure build
+        run: ../GENie/bin/darwin/genie --with-shared-lib --with-tools --with-macos=12.0 --gcc=${{ matrix.PLATFORM }} gmake
+      - name: Build library and tools
+        env:
+          CFLAGS: ${{ matrix.CPU_FLAGS }} -DBGFX_CONFIG_RENDERER_METAL=1 -DBGFX_CONFIG_RENDERER_OPENGL=1
+        run: |
+          make -j8 -C .build/projects/gmake-${{ matrix.PLATFORM }} config=release64 \
+            bgfx-shared-lib geometryc texturec texturev shaderc
+          strip -u -r .build/${{ matrix.PLATFORM }}/bin/libbgfx-shared-libRelease.dylib
+      - name: Record git revision
+        run: git log --first-parent --pretty=format:%H HEAD~3..HEAD~2 > libbgfx.dylib.git
+      - name: Upload artifacts
+        env: *aws
+        run: |
+          aws s3 cp .build/${{ matrix.PLATFORM }}/bin/libbgfx-shared-libRelease.dylib s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/libbgfx.dylib ${{ env.S3_PARAMS }}
+          aws s3 cp .build/${{ matrix.PLATFORM }}/bin/geometrycRelease s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/bgfx-tools/geometryc ${{ env.S3_PARAMS }}
+          aws s3 cp .build/${{ matrix.PLATFORM }}/bin/texturecRelease s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/bgfx-tools/texturec ${{ env.S3_PARAMS }}
+          aws s3 cp .build/${{ matrix.PLATFORM }}/bin/texturevRelease s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/bgfx-tools/texturev ${{ env.S3_PARAMS }}
+          aws s3 cp .build/${{ matrix.PLATFORM }}/bin/shadercRelease s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/bgfx-tools/shaderc ${{ env.S3_PARAMS }}
+          aws s3 cp libbgfx.dylib.git s3://lwjgl-build/nightly/macosx/${{ matrix.ARCH }}/ ${{ env.S3_PARAMS }}
+
+  windows:
+    name: Windows ${{ matrix.ARCH }}
+    runs-on: ${{ matrix.RUNNER }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ARCH: x64
+            PLATFORM: x64
+            OUTPUT_DIR: win64_vs2026
+            RUNNER: windows-2025
+            CPU_FLAGS: /arch:SSE4.2
+          - ARCH: arm64
+            PLATFORM: ARM64
+            OUTPUT_DIR: arm64_vs2026
+            RUNNER: windows-11-arm
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8 # v4.1.1
+        with:
+          vs-path: 'C:\Program Files\Microsoft Visual Studio\18\Enterprise'
+          arch: ${{ matrix.ARCH }}
+      - name: Clone bx and bimg
+        run: |
+          git clone --depth=1 https://github.com/LWJGL-CI/bx.git ../bx
+          git clone --depth=1 https://github.com/LWJGL-CI/bimg.git ../bimg
+      - name: Configure build
+        run: ..\bx\tools\bin\windows\genie --with-shared-lib --with-tools --platform=${{ matrix.PLATFORM }} vs2026
+      - name: Build library and tools
+        env:
+          # Append the baseline after the /arch:AVX option generated by GENie.
+          _CL_: ${{ matrix.CPU_FLAGS }}
+        run: |
+          for %%p in (bgfx-shared-lib geometryc texturec texturev shaderc) do (
+            msbuild .build\projects\vs2026\%%p.vcxproj /t:Build /p:Configuration=Release /p:Platform=${{ matrix.PLATFORM }} || exit /b 1
+          )
+      - name: Record git revision
+        run: git log --first-parent --pretty=format:%%H HEAD~3..HEAD~2 > bgfx.dll.git
+      - name: Upload artifacts
+        env: *aws
+        run: |
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/bgfx-shared-libRelease.dll s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/bgfx.dll ${{ env.S3_PARAMS }} || exit /b 1
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/geometrycRelease.exe s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/bgfx-tools/geometryc.exe ${{ env.S3_PARAMS }} || exit /b 1
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/texturecRelease.exe s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/bgfx-tools/texturec.exe ${{ env.S3_PARAMS }} || exit /b 1
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/texturevRelease.exe s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/bgfx-tools/texturev.exe ${{ env.S3_PARAMS }} || exit /b 1
+          aws s3 cp .build/${{ matrix.OUTPUT_DIR }}/bin/shadercRelease.exe s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/bgfx-tools/shaderc.exe ${{ env.S3_PARAMS }} || exit /b 1
+          aws s3 cp bgfx.dll.git s3://lwjgl-build/nightly/windows/${{ matrix.ARCH }}/ ${{ env.S3_PARAMS }}

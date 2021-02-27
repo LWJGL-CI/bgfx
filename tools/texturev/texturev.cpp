@@ -32,6 +32,10 @@
 
 #include <bgfx/embedded_shader.h>
 
+#if BX_PLATFORM_WINDOWS
+#	include <windows.h>
+#endif // BX_PLATFORM_WINDOWS
+
 #include "vs_texture.bin.h"
 #include "vs_texture_cube.bin.h"
 
@@ -351,13 +355,6 @@ static void initFilter()
 	BX_ASSERT(err.isOk(), "s_filter array is too small.");
 	s_filter[bx::seek(&writer)] = '\0';
 }
-
-#if BX_PLATFORM_WINDOWS
-
-extern "C" void*    __stdcall GetModuleHandleA(const char* _moduleName);
-extern "C" uint32_t __stdcall GetModuleFileNameA(void* _module, char* _outFilePath, uint32_t _size);
-
-#endif // BX_PLATFORM_WINDOWS
 
 struct RendererTypeRemap
 {

@@ -44,8 +44,6 @@ struct OPENFILENAMEA
 
 extern "C" bool     __stdcall GetOpenFileNameA(OPENFILENAMEA* _ofn);
 extern "C" bool     __stdcall GetSaveFileNameA(OPENFILENAMEA * _ofn);
-extern "C" void*    __stdcall GetModuleHandleA(const char* _moduleName);
-extern "C" uint32_t __stdcall GetModuleFileNameA(void* _module, char* _outFilePath, uint32_t _size);
 extern "C" void*    __stdcall ShellExecuteA(void* _hwnd, void* _operation, void* _file, void* _parameters, void* _directory, int32_t _showCmd);
 
 #endif // BX_PLATFORM_WINDOWS
